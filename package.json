@@ -1,20 +1,13 @@
 {
-  "name": "fashionhub-backend",
+  "name": "fashionhub-workspace",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "ai-module"
+  ],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
-  "dependencies": {
-    "cors": "^2.8.6",
-    "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "mongodb": "^7.4.0",
-    "mongoose": "^9.7.2"
+    "dev:backend": "npm run start --workspace=backend",
+    "test:ai": "npm run test --workspace=ai-module"
   }
 }
