@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Product = require('../models/Product');
+const { toCSV } = require('../utils/csv');
 
 // CREATE - Add new product
 router.post('/', async (req, res) => {
@@ -18,6 +19,30 @@ router.get('/', async (req, res) => {
   try {
     const products = await Product.find();
     res.json(products);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// EXPORT - Download all products as CSV. Must come before '/:id' so Express
+// doesn't treat "export" as an id param.
+router.get('/export', async (req, res) => {
+  try {
+    const products = await Product.find();
+    const csv = toCSV(products, [
+      { label: 'Name', value: (p) => p.name },
+      { label: 'Category', value: (p) => p.category },
+      { label: 'Price', value: (p) => p.price },
+      { label: 'Discount', value: (p) => p.discount },
+      { label: 'Stock', value: (p) => p.stock },
+      { label: 'Sizes', value: (p) => (p.sizes || []).join('; ') },
+      { label: 'Colors', value: (p) => (p.colors || []).join('; ') },
+      { label: 'Rating', value: (p) => p.rating },
+      { label: 'Created At', value: (p) => p.createdAt?.toISOString() },
+    ]);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="products.csv"');
+    res.send(csv);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -15,7 +15,12 @@ const messageSchema = new mongoose.Schema({
     type: String,
     default: 'inbound'
   },
-  waMessageId: {
+  platform: {
+    type: String,
+    enum: ['whatsapp', 'instagram'],
+    default: 'whatsapp'
+  },
+  externalMessageId: {
     type: String
   }
 }, { timestamps: true });

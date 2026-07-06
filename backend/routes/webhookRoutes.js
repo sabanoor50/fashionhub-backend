@@ -40,12 +40,12 @@ router.post('/webhook', (req, res) => {
 
   console.log('📩 New message from', from, ':', text);
 
-  handleIncomingMessage({ from, text, contactName, waMessageId: message.id })
+  handleIncomingMessage({ from, text, contactName, externalMessageId: message.id })
     .catch((err) => console.error('❌ Failed to handle incoming WhatsApp message:', err));
 });
 
-async function handleIncomingMessage({ from, text, contactName, waMessageId }) {
-  const customer = await saveIncomingMessage({ from, text, contactName, waMessageId });
+async function handleIncomingMessage({ from, text, contactName, externalMessageId }) {
+  const customer = await saveIncomingMessage({ from, text, contactName, externalMessageId });
   console.log('💾 Message saved to database');
 
   const aiReply = await getAiReply(text, customer);
@@ -57,12 +57,13 @@ async function handleIncomingMessage({ from, text, contactName, waMessageId }) {
     customerId: customer._id,
     from: WHATSAPP_PHONE_NUMBER_ID,
     text: aiReply,
-    direction: 'outbound'
+    direction: 'outbound',
+    platform: 'whatsapp'
   });
   console.log('🤖 AI reply sent and saved');
 }
 
-async function saveIncomingMessage({ from, text, contactName, waMessageId }) {
+async function saveIncomingMessage({ from, text, contactName, externalMessageId }) {
   let customer = await Customer.findOne({ phoneNumber: from });
   if (!customer) {
     customer = await Customer.create({ name: contactName, phoneNumber: from });
@@ -73,7 +74,8 @@ async function saveIncomingMessage({ from, text, contactName, waMessageId }) {
     from,
     text,
     direction: 'inbound',
-    waMessageId
+    platform: 'whatsapp',
+    externalMessageId
   });
 
   return customer;

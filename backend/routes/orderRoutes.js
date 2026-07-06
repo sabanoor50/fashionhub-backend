@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Order = require('../models/Order');
 const Customer = require('../models/Customer');
+const { toCSV } = require('../utils/csv');
 
 // CREATE - Add new order
 router.post('/', async (req, res) => {
@@ -26,6 +27,36 @@ router.get('/', async (req, res) => {
       .populate('products.productId')
       .sort({ createdAt: -1 });
     res.json(orders);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// EXPORT - Download all orders as CSV. Must come before '/:id' so Express
+// doesn't treat "export" as an id param.
+router.get('/export', async (req, res) => {
+  try {
+    const orders = await Order.find().populate('customerId').populate('products.productId').sort({ createdAt: -1 });
+    const csv = toCSV(orders, [
+      { label: 'Order ID', value: (o) => o._id.toString() },
+      { label: 'Customer Name', value: (o) => o.customerId?.name || '' },
+      { label: 'Customer Phone', value: (o) => o.customerId?.phoneNumber || '' },
+      {
+        label: 'Products',
+        value: (o) => o.products.map((p) => `${p.productId?.name || 'Unknown'} x${p.quantity}`).join('; '),
+      },
+      {
+        label: 'Total (Rs)',
+        value: (o) => o.products.reduce((sum, p) => sum + (p.productId?.price || 0) * p.quantity, 0),
+      },
+      { label: 'Status', value: (o) => o.status },
+      { label: 'Payment Status', value: (o) => o.paymentStatus },
+      { label: 'Tracking Number', value: (o) => o.trackingNumber || '' },
+      { label: 'Created At', value: (o) => o.createdAt?.toISOString() },
+    ]);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="orders.csv"');
+    res.send(csv);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

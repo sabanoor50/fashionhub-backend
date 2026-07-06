@@ -23,6 +23,7 @@ app.use('/api/customers', customerRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/', require('./routes/webhookRoutes'));
+app.use('/', require('./routes/instagramRoutes'));
 
 app.get('/', (req, res) => {
   res.send('FashionHub Backend is running!');

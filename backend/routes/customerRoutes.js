@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Customer = require('../models/Customer');
+const { toCSV } = require('../utils/csv');
 
 // CREATE - Add new customer
 router.post('/', async (req, res) => {
@@ -19,6 +20,27 @@ router.get('/', async (req, res) => {
     const filter = req.query.phoneNumber ? { phoneNumber: req.query.phoneNumber } : {};
     const customers = await Customer.find(filter);
     res.json(customers);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// EXPORT - Download all customers as CSV. Must come before '/:id' so Express
+// doesn't treat "export" as an id param.
+router.get('/export', async (req, res) => {
+  try {
+    const customers = await Customer.find();
+    const csv = toCSV(customers, [
+      { label: 'Name', value: (c) => c.name },
+      { label: 'Phone Number', value: (c) => c.phoneNumber },
+      { label: 'Instagram ID', value: (c) => c.instagramId },
+      { label: 'Address', value: (c) => c.address },
+      { label: 'Orders Count', value: (c) => (c.orderHistory || []).length },
+      { label: 'Created At', value: (c) => c.createdAt?.toISOString() },
+    ]);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="customers.csv"');
+    res.send(csv);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

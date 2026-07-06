@@ -6,6 +6,58 @@ All routes below (except the webhook) are mounted under `/api`. All responses ar
 
 ---
 
+## Database Design
+
+MongoDB, four collections. Relationships are Mongoose `ObjectId` refs, resolved via `.populate()` where noted in the route docs below.
+
+```
+Customer                    Product
+─────────────────           ─────────────────
+_id                          _id
+name                         name (required)
+phoneNumber                  category (required)
+instagramId                  price (required)
+address                      description
+orderHistory: [Order]───┐    sizes: [String]
+preferences: Object      │    colors: [String]
+createdAt / updatedAt    │    stock (default 0)
+                         │    images: [String]
+                         │    discount (default 0)
+                         │    rating (default 0)
+                         │    createdAt / updatedAt
+                         │           ▲
+                         ▼           │
+                    Order            │
+                    ─────────────────┘
+                    _id
+                    customerId ──────▶ Customer
+                    products: [{ productId ──▶ Product, quantity }]
+                    status (default "Pending")
+                    paymentStatus (default "Unpaid")
+                    trackingNumber
+                    createdAt / updatedAt
+
+Message
+─────────────────
+_id
+customerId ──────▶ Customer
+from
+text
+direction (default "inbound")
+waMessageId
+createdAt / updatedAt
+```
+
+**Relationships:**
+- `Order.customerId` → `Customer._id` (one customer has many orders). Creating an order also pushes its `_id` onto `Customer.orderHistory`.
+- `Order.products[].productId` → `Product._id` (many-to-many via the embedded array; `quantity` lives on the join).
+- `Message.customerId` → `Customer._id` (one customer has many messages, both `inbound` and `outbound`, distinguished by `direction`).
+- `Product` and `Message` have no direct relationship; products are looked up by name/category from the live catalog when the AI grounds a reply, not by a stored reference.
+
+Model source: `backend/models/Product.js`, `Customer.js`, `Order.js`, `Message.js`.
+
+---
+
 ## Products — `/api/products`
 
 Backed by `backend/models/Product.js`. Fields: `name` (required), `category` (required), `price` (required), `description`, `sizes: [String]`, `colors: [String]`, `stock` (default 0), `images: [String]`, `discount` (default 0), `rating` (default 0).
@@ -161,7 +213,7 @@ Response `200`: the updated order object.
 
 ## Messages — `/api/messages`
 
-Backed by `backend/models/Message.js`. Fields: `customerId` (ref `Customer`), `from`, `text`, `direction` (default `"inbound"`), `waMessageId`. Used to log every inbound/outbound WhatsApp message.
+Backed by `backend/models/Message.js`. Fields: `customerId` (ref `Customer`), `from`, `text`, `direction` (default `"inbound"`), `platform` (`"whatsapp"` | `"instagram"`, default `"whatsapp"`), `externalMessageId` (the WhatsApp `wamid` or Instagram `mid`). Used to log every inbound/outbound message across both channels.
 
 ### Create a message
 `POST /api/messages`
@@ -217,9 +269,47 @@ Meta posts the standard WhatsApp Cloud API payload here whenever a customer mess
 ```
 
 The route always responds `200` immediately (required by Meta), then asynchronously:
-1. Saves/creates the `Customer` by phone number and logs the inbound `Message`.
+1. Saves/creates the `Customer` by phone number and logs the inbound `Message` (`platform: "whatsapp"`).
 2. Calls the AI module (`AI_SERVER_URL/api/process-message`) to get a reply.
 3. Sends the reply back to the customer via the Meta Graph API.
 4. Logs the outbound `Message`.
+
+No response body is meaningful to the caller beyond the `200` acknowledgment.
+
+---
+
+## Instagram Webhook — `/instagram/webhook`
+
+Mounted at the **root** of the server. Implements the Meta Messenger Platform webhook contract used for Instagram DMs (a different payload shape than WhatsApp's). See `backend/routes/instagramRoutes.js`.
+
+### Verification handshake
+`GET /instagram/webhook?hub.mode=subscribe&hub.verify_token=<token>&hub.challenge=<challenge>`
+
+Same handshake pattern as the WhatsApp webhook, but checked against `INSTAGRAM_VERIFY_TOKEN` in `.env` instead of `WEBHOOK_VERIFY_TOKEN`.
+
+### Incoming message
+`POST /instagram/webhook`
+
+Meta posts the Messenger Platform `messaging` event shape here, e.g.:
+```json
+{
+  "object": "instagram",
+  "entry": [{
+    "id": "<IG business account id>",
+    "messaging": [{
+      "sender": { "id": "<IGSID of the customer>" },
+      "recipient": { "id": "<IG business account id>" },
+      "message": { "mid": "<message id>", "text": "Hi!" }
+    }]
+  }]
+}
+```
+
+The route always responds `200` immediately, then asynchronously:
+1. Skips the event entirely if `message.is_echo` is `true` — Meta also delivers a webhook event for messages the business account itself just sent via the Send API, and processing that would make the bot reply to itself.
+2. Saves/creates the `Customer` by `instagramId` (the sender's IGSID — Instagram customers have no phone number) and logs the inbound `Message` (`platform: "instagram"`).
+3. Calls the **same** AI module endpoint used by WhatsApp (`AI_SERVER_URL/api/process-message`) — the AI's session/order state is keyed by `customerId`, so a customer's order flow works identically regardless of which channel they message from.
+4. Sends the reply via `POST https://graph.facebook.com/v19.0/me/messages?access_token=<INSTAGRAM_ACCESS_TOKEN>`.
+5. Logs the outbound `Message`.
 
 No response body is meaningful to the caller beyond the `200` acknowledgment.
